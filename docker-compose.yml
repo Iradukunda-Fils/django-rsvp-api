@@ -1,0 +1,45 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: meetuppass
+      POSTGRES_USER: meetuppass
+      POSTGRES_PASSWORD: meetuppass
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U meetuppass -d meetuppass"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  web:
+    build: .
+    restart: unless-stopped
+    # Production mode (DEBUG off). SSL redirect is disabled because there is no
+    # TLS-terminating proxy in front of the container locally.
+    environment:
+      DJANGO_DEBUG: "0"
+      DJANGO_SECRET_KEY: "local-compose-secret-change-me"
+      ALLOWED_HOSTS: "localhost,127.0.0.1"
+      DATABASE_URL: "postgres://meetuppass:meetuppass@db:5432/meetuppass"
+      DJANGO_SECURE_SSL_REDIRECT: "0"
+      DJANGO_SECURE_HSTS_SECONDS: "0"
+      # Local demo stack: allow `manage.py seed_demo` although DEBUG is off.
+      DJANGO_DEMO_DATA: "1"
+    command: >
+      sh -c "python manage.py migrate --noinput
+      && exec gunicorn meetuppass.wsgi:application --bind 0.0.0.0:8000 --timeout 30 --graceful-timeout 30"
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz/', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
+volumes:
+  pgdata:
